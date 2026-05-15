@@ -26,9 +26,9 @@ Transform:
   m_GameObject: {fileID: 4391926428010424277}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 0, z: 0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
+  m_LocalPosition: {x: -0.02, y: 0, z: 0}
+  m_LocalScale: {x: 1.08, y: 1.08, z: 1.08}
+  m_ConstrainProportionsScale: 1
   m_Children: []
   m_Father: {fileID: 3873583746650805278}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
@@ -184,7 +184,8 @@ MonoBehaviour:
   m_EditorClassIdentifier: 
   tilePosition: {x: 0, y: 0}
   tileIndex: 0
-  normalSprite: {fileID: 0}
-  highlightedSprite: {fileID: 0}
+  normalSprite: {fileID: -1105179353, guid: bcd0298759f56354bb2fe12a2a79b859, type: 3}
+  highlightedSprite: {fileID: 1822018537, guid: bcd0298759f56354bb2fe12a2a79b859, type: 3}
+  hintSprite: {fileID: -1235872877, guid: bcd0298759f56354bb2fe12a2a79b859, type: 3}
   tileSpriteRenderer: {fileID: 1642192876245060844}
   tileSkinRenderer: {fileID: 5495167026985324441}
