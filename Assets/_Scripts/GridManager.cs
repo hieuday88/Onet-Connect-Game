@@ -71,10 +71,28 @@ public class GridManager : Singleton<GridManager>
         }
     }
 
+    private int originalMaxTileIndex;
+    private int originalMinPairDistance;
+    private bool isFoodSkin = false;
+    private int currentGravityType = 0;
+
+    protected override void Awake()
+    {
+        base.Awake();
+        originalMaxTileIndex = maxTileIndex;
+        originalMinPairDistance = minPairDistance;
+    }
+
     public IReadOnlyList<PairData> SolutionSteps => solutionSteps;
 
-    public void GenerateGrid()
+    public void GenerateGrid(int level)
     {
+        maxTileIndex = Mathf.Clamp(originalMaxTileIndex + (level - 1) * 2, 1, tileAnimalSprites.Length);
+        minPairDistance = Mathf.Clamp(originalMinPairDistance + (level - 1) / 2, 0, 3);
+        maxBacktrackNodes = Mathf.Min(maxBacktrackNodes, 2000);
+        maxGenerationRestart = Mathf.Min(maxGenerationRestart, 5);
+        currentGravityType = (level - 1) % 5;
+
         width = playWidth + 2;
         height = playHeight + 2;
 
@@ -124,19 +142,32 @@ public class GridManager : Singleton<GridManager>
     private bool GenerateSolvableValues()
     {
         int usableTileTypeCount = GetUsableTileTypeCount();
+        int playableCount = playWidth * playHeight;
 
-        for (int restart = 0; restart < maxGenerationRestart; restart++)
+        List<int> values = new List<int>(playableCount);
+        for (int i = 0; i < playableCount / 2; i++)
         {
+            int val = UnityEngine.Random.Range(1, usableTileTypeCount + 1);
+            values.Add(val);
+            values.Add(val);
+        }
+
+        for (int attempt = 0; attempt < 100; attempt++)
+        {
+            Shuffle(values);
             ResetGridValues();
-            solutionSteps.Clear();
 
-            List<Vector2Int> emptyCells = GetPlayableCells();
-            int nodeCount = 0;
-
-            if (TryBuildSolvableMap(emptyCells, usableTileTypeCount, ref nodeCount))
+            int index = 0;
+            for (int x = 1; x < width - 1; x++)
             {
-                // Thứ tự giải chắc chắn là đảo ngược thứ tự đặt cặp.
-                solutionSteps.Reverse();
+                for (int y = 1; y < height - 1; y++)
+                {
+                    gridValues[x, y] = values[index++];
+                }
+            }
+
+            if (HasAnyValidMoves())
+            {
                 return true;
             }
         }
@@ -338,7 +369,7 @@ public class GridManager : Singleton<GridManager>
                 tile.Init(x, y, spriteIndex, tileAnimalSprites[spriteIndex]);
 
                 if (tile.tileSpriteRenderer != null)
-                    tile.tileSpriteRenderer.sortingOrder = GetTileSortingOrder(x, y);
+                    //tile.tileSpriteRenderer.sortingOrder = GetTileSortingOrder(x, y);
 
                 tiles[x, y] = tile;
             }
@@ -687,6 +718,7 @@ public class GridManager : Singleton<GridManager>
 
     public void ChangeSprite(bool isChange)
     {
+        isFoodSkin = isChange;
         if (isChange)
         {
             foreach (Tile tile in tiles)
@@ -708,4 +740,236 @@ public class GridManager : Singleton<GridManager>
             }
         }
     }
+
+    public bool CheckLevelCleared()
+    {
+        for (int x = 1; x < width - 1; x++)
+        {
+            for (int y = 1; y < height - 1; y++)
+            {
+                if (tiles[x, y] != null)
+                {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    public bool HasAnyValidMoves()
+    {
+        List<Vector2Int> occupiedCells = new List<Vector2Int>();
+        for (int x = 1; x < width - 1; x++)
+        {
+            for (int y = 1; y < height - 1; y++)
+            {
+                if (gridValues[x, y] != 0)
+                {
+                    occupiedCells.Add(new Vector2Int(x, y));
+                }
+            }
+        }
+
+        for (int i = 0; i < occupiedCells.Count; i++)
+        {
+            for (int j = i + 1; j < occupiedCells.Count; j++)
+            {
+                Vector2Int a = occupiedCells[i];
+                Vector2Int b = occupiedCells[j];
+                if (gridValues[a.x, a.y] == gridValues[b.x, b.y])
+                {
+                    if (CanConnect(a, b))
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    public void ShuffleRemainingTiles()
+    {
+        List<Vector2Int> occupiedCells = new List<Vector2Int>();
+        List<int> values = new List<int>();
+
+        for (int x = 1; x < width - 1; x++)
+        {
+            for (int y = 1; y < height - 1; y++)
+            {
+                if (gridValues[x, y] != 0)
+                {
+                    occupiedCells.Add(new Vector2Int(x, y));
+                    values.Add(gridValues[x, y]);
+                }
+            }
+        }
+
+        if (occupiedCells.Count <= 2)
+            return;
+
+        int shuffleAttempts = 0;
+        bool hasMoves = false;
+
+        while (!hasMoves && shuffleAttempts < 100)
+        {
+            shuffleAttempts++;
+            Shuffle(values);
+
+            for (int i = 0; i < occupiedCells.Count; i++)
+            {
+                Vector2Int cell = occupiedCells[i];
+                gridValues[cell.x, cell.y] = values[i];
+            }
+
+            hasMoves = HasAnyValidMoves();
+        }
+
+        for (int x = 1; x < width - 1; x++)
+        {
+            for (int y = 1; y < height - 1; y++)
+            {
+                Tile tile = tiles[x, y];
+                if (tile != null)
+                {
+                    int val = gridValues[x, y];
+                    int spriteIndex = val - 1;
+                    tile.tileIndex = spriteIndex;
+                    tile.tileSkinRenderer.sprite = isFoodSkin ? tileFoodSprites[spriteIndex] : tileAnimalSprites[spriteIndex];
+                }
+            }
+        }
+    }
+
+    public void ApplyGravity()
+    {
+        if (currentGravityType == 1) ApplyGravityDown();
+        else if (currentGravityType == 2) ApplyGravityUp();
+        else if (currentGravityType == 3) ApplyGravityLeft();
+        else if (currentGravityType == 4) ApplyGravityRight();
+    }
+
+    private void ApplyGravityDown()
+    {
+        for (int x = 1; x < width - 1; x++)
+        {
+            int writeY = 1;
+            for (int y = 1; y < height - 1; y++)
+            {
+                if (gridValues[x, y] != 0)
+                {
+                    if (y != writeY)
+                    {
+                        gridValues[x, writeY] = gridValues[x, y];
+                        gridValues[x, y] = 0;
+                        tiles[x, writeY] = tiles[x, y];
+                        tiles[x, y] = null;
+                        if (tiles[x, writeY] != null)
+                        {
+                            tiles[x, writeY].tilePosition = new Vector2Int(x, writeY);
+                            StartCoroutine(SlideTileToPosition(tiles[x, writeY], GridToWorldPosition(new Vector2Int(x, writeY))));
+                        }
+                    }
+                    writeY++;
+                }
+            }
+        }
+    }
+
+    private void ApplyGravityUp()
+    {
+        for (int x = 1; x < width - 1; x++)
+        {
+            int writeY = height - 2;
+            for (int y = height - 2; y >= 1; y--)
+            {
+                if (gridValues[x, y] != 0)
+                {
+                    if (y != writeY)
+                    {
+                        gridValues[x, writeY] = gridValues[x, y];
+                        gridValues[x, y] = 0;
+                        tiles[x, writeY] = tiles[x, y];
+                        tiles[x, y] = null;
+                        if (tiles[x, writeY] != null)
+                        {
+                            tiles[x, writeY].tilePosition = new Vector2Int(x, writeY);
+                            StartCoroutine(SlideTileToPosition(tiles[x, writeY], GridToWorldPosition(new Vector2Int(x, writeY))));
+                        }
+                    }
+                    writeY--;
+                }
+            }
+        }
+    }
+
+    private void ApplyGravityLeft()
+    {
+        for (int y = 1; y < height - 1; y++)
+        {
+            int writeX = 1;
+            for (int x = 1; x < width - 1; x++)
+            {
+                if (gridValues[x, y] != 0)
+                {
+                    if (x != writeX)
+                    {
+                        gridValues[writeX, y] = gridValues[x, y];
+                        gridValues[x, y] = 0;
+                        tiles[writeX, y] = tiles[x, y];
+                        tiles[x, y] = null;
+                        if (tiles[writeX, y] != null)
+                        {
+                            tiles[writeX, y].tilePosition = new Vector2Int(writeX, y);
+                            StartCoroutine(SlideTileToPosition(tiles[writeX, y], GridToWorldPosition(new Vector2Int(writeX, y))));
+                        }
+                    }
+                    writeX++;
+                }
+            }
+        }
+    }
+
+    private void ApplyGravityRight()
+    {
+        for (int y = 1; y < height - 1; y++)
+        {
+            int writeX = width - 2;
+            for (int x = width - 2; x >= 1; x--)
+            {
+                if (gridValues[x, y] != 0)
+                {
+                    if (x != writeX)
+                    {
+                        gridValues[writeX, y] = gridValues[x, y];
+                        gridValues[x, y] = 0;
+                        tiles[writeX, y] = tiles[x, y];
+                        tiles[x, y] = null;
+                        if (tiles[writeX, y] != null)
+                        {
+                            tiles[writeX, y].tilePosition = new Vector2Int(writeX, y);
+                            StartCoroutine(SlideTileToPosition(tiles[writeX, y], GridToWorldPosition(new Vector2Int(writeX, y))));
+                        }
+                    }
+                    writeX--;
+                }
+            }
+        }
+    }
+
+    private IEnumerator SlideTileToPosition(Tile tile, Vector3 targetPos)
+    {
+        Vector3 startPos = tile.transform.position;
+        float elapsed = 0f;
+        float duration = 0.15f;
+        while (elapsed < duration)
+        {
+            elapsed += Time.deltaTime;
+            if (tile == null) yield break;
+            tile.transform.position = Vector3.Lerp(startPos, targetPos, elapsed / duration);
+            yield return null;
+        }
+        if (tile != null) tile.transform.position = targetPos;
+    }
 }
+
